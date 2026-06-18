@@ -1,0 +1,204 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Business Tracker Pro</title>
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<style>
+body{margin:0;background:#0f172a;color:#fff;font-family:Segoe UI,sans-serif}
+.container{max-width:430px;margin:auto;padding:15px}
+.card{background:#1e293b;border-radius:18px;padding:16px;margin-bottom:12px}
+input,button{width:100%;padding:12px;border:none;border-radius:10px;box-sizing:border-box}
+input{background:#334155;color:#fff;margin:6px 0}
+button{background:#3b82f6;color:#fff;cursor:pointer}
+#loginPage,#dashboard{display:none}
+.metric .amount{font-size:28px;font-weight:bold}
+.pos{color:#22c55e}.neg{color:#ef4444}
+.record{display:flex;justify-content:space-between;padding:8px 0;border-bottom:1px solid #334155}
+.fab{position:fixed;right:20px;bottom:20px;width:60px;height:60px;border-radius:50%;font-size:30px}
+.modal{display:none;position:fixed;inset:0;background:rgba(0,0,0,.6)}
+.modal-content{background:#1e293b;width:90%;max-width:400px;margin:25% auto;padding:20px;border-radius:18px}
+.small{color:#94a3b8}
+</style>
+</head>
+<body>
+<div class="container">
+
+<div id="signupPage" class="card">
+<h2>Create Account</h2>
+<input id="suUser" placeholder="Username">
+<input id="suPass" type="password" placeholder="Password">
+<button onclick="signup()">Create Account</button>
+</div>
+
+<div id="loginPage" class="card">
+<h2>Login</h2>
+<input id="liUser" placeholder="Username">
+<input id="liPass" type="password" placeholder="Password">
+<button onclick="login()">Login</button>
+</div>
+
+<div id="dashboard">
+<div class="card"><h2>My Business</h2><div id="todayDate" class="small"></div><button onclick="logout()">Logout</button></div>
+
+<div class="card metric"><div>Today</div><div id="todayAmt" class="amount">MWK 0</div><div id="todayPct"></div></div>
+<div class="card metric"><div>This Week</div><div id="weekAmt" class="amount">MWK 0</div><div id="weekPct"></div></div>
+<div class="card metric"><div>This Month</div><div id="monthAmt" class="amount">MWK 0</div><div id="monthPct"></div></div>
+
+<div class="card"><h3>Best Day</h3><div id="bestDay">No records</div></div>
+
+<div class="card">
+<h3>Monthly Goal</h3>
+<input id="goalInput" type="number" placeholder="Monthly Goal">
+<button onclick="saveGoal()">Save Goal</button>
+<div id="goalStatus"></div>
+</div>
+
+<div class="card"><h3>Income Analytics</h3><canvas id="lineChart"></canvas></div>
+<div class="card"><h3>Monthly Performance</h3><canvas id="barChart"></canvas></div>
+
+<div class="card">
+<h3>Search Records</h3>
+<input id="search" placeholder="YYYY-MM-DD" oninput="renderRecords()">
+</div>
+
+<div class="card">
+<h3>Recent Records</h3>
+<div id="records"></div>
+</div>
+</div>
+</div>
+
+<button class="fab" id="fab" onclick="openModal()" style="display:none">+</button>
+
+<div class="modal" id="modal">
+<div class="modal-content">
+<h3>Add Today's Income</h3>
+<input id="incomeInput" type="number" placeholder="Amount">
+<button onclick="saveIncome()">Save Income</button>
+</div>
+</div>
+
+<script>
+let incomes=JSON.parse(localStorage.getItem('businessIncome')||'[]');
+let goals=JSON.parse(localStorage.getItem('monthlyGoals')||'{}');
+let lc,bc;
+
+function signup(){
+ localStorage.setItem('username',suUser.value);
+ localStorage.setItem('password',suPass.value);
+ alert('Account created');
+ signupPage.style.display='none';
+ loginPage.style.display='block';
+}
+function login(){
+ if(liUser.value===localStorage.getItem('username')&&liPass.value===localStorage.getItem('password')){
+  localStorage.setItem('loggedIn','true');
+  showDashboard();
+ } else alert('Wrong credentials');
+}
+function logout(){localStorage.removeItem('loggedIn');location.reload();}
+function showDashboard(){
+ signupPage.style.display='none';
+ loginPage.style.display='none';
+ dashboard.style.display='block';
+ fab.style.display='block';
+ initCharts();
+ load();
+}
+function openModal(){modal.style.display='block'}
+window.onclick=e=>{if(e.target.id==='modal')modal.style.display='none'}
+
+function saveIncome(){
+ let a=+incomeInput.value;if(!a)return;
+ let d=new Date().toISOString().split('T')[0];
+ let r=incomes.find(x=>x.date===d);
+ if(r) r.amount=a; else incomes.push({date:d,amount:a});
+ localStorage.setItem('businessIncome',JSON.stringify(incomes));
+ modal.style.display='none'; load();
+}
+function saveGoal(){
+ let k=new Date().getFullYear()+"-"+(new Date().getMonth()+1);
+ goals[k]=+goalInput.value;
+ localStorage.setItem('monthlyGoals',JSON.stringify(goals));
+ load();
+}
+function pct(cur,prev){
+ if(prev<=0)return '<span class="pos">New</span>';
+ let p=((cur-prev)/prev)*100;
+ return p>=0?`<span class="pos">▲ ${p.toFixed(1)}%</span>`:`<span class="neg">▼ ${Math.abs(p).toFixed(1)}%</span>`;
+}
+function initCharts(){
+ if(lc) return;
+ lc=new Chart(document.getElementById('lineChart'),{type:'line',data:{labels:[],datasets:[{data:[]}]}});
+ bc=new Chart(document.getElementById('barChart'),{type:'bar',data:{labels:[],datasets:[{data:[]}]}});
+}
+function load(){
+ todayDate.innerText=new Date().toDateString();
+ let t=new Date(),today=t.toISOString().split('T')[0];
+ let y=new Date();y.setDate(y.getDate()-1);y=y.toISOString().split('T')[0];
+
+ let todayVal=(incomes.find(x=>x.date===today)||{amount:0}).amount;
+ let yVal=(incomes.find(x=>x.date===y)||{amount:0}).amount;
+ todayAmt.innerText='MWK '+todayVal.toLocaleString();
+ todayPct.innerHTML=pct(todayVal,yVal);
+
+ let week=0,lastWeek=0,month=0,lastMonth=0,best=null,months={};
+ incomes.forEach(r=>{
+  let d=new Date(r.date),diff=(t-d)/86400000;
+  if(diff<=7) week+=r.amount;
+  if(diff>7&&diff<=14) lastWeek+=r.amount;
+  if(d.getMonth()==t.getMonth()&&d.getFullYear()==t.getFullYear()) month+=r.amount;
+  let pm=t.getMonth()-1,py=t.getFullYear(); if(pm<0){pm=11;py--;}
+  if(d.getMonth()==pm&&d.getFullYear()==py) lastMonth+=r.amount;
+  let mk=d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,'0');
+  months[mk]=(months[mk]||0)+r.amount;
+  if(!best||r.amount>best.amount) best=r;
+ });
+ weekAmt.innerText='MWK '+week.toLocaleString();
+ weekPct.innerHTML=pct(week,lastWeek);
+ monthAmt.innerText='MWK '+month.toLocaleString();
+ monthPct.innerHTML=pct(month,lastMonth);
+ bestDay.innerText=best?`${best.date} - MWK ${best.amount.toLocaleString()}`:'No records';
+
+ let gk=t.getFullYear()+"-"+(t.getMonth()+1);
+ let goal=goals[gk]||0;
+ goalInput.value=goal||'';
+ goalStatus.innerText=goal?`${Math.min(100,(month/goal)*100).toFixed(0)}% Complete`:'No goal set';
+
+ lc.data.labels=incomes.map(x=>x.date);
+ lc.data.datasets[0].data=incomes.map(x=>x.amount); lc.update();
+ bc.data.labels=Object.keys(months);
+ bc.data.datasets[0].data=Object.values(months); bc.update();
+
+ renderRecords();
+}
+function renderRecords(){
+ let q=search.value||'';
+ records.innerHTML='';
+ incomes.filter(r=>r.date.includes(q)).slice().reverse().forEach(r=>{
+  let d=document.createElement('div');
+  d.className='record';
+  d.innerHTML=`<span>${r.date} - MWK ${r.amount.toLocaleString()}</span>
+  <span><button onclick="editRec('${r.date}')">✏</button> <button onclick="delRec('${r.date}')">🗑</button></span>`;
+  records.appendChild(d);
+ });
+}
+function editRec(date){
+ let r=incomes.find(x=>x.date===date);
+ let v=prompt('New amount',r.amount);
+ if(v!==null){r.amount=+v;localStorage.setItem('businessIncome',JSON.stringify(incomes));load();}
+}
+function delRec(date){
+ incomes=incomes.filter(x=>x.date!==date);
+ localStorage.setItem('businessIncome',JSON.stringify(incomes));load();
+}
+window.onload=()=>{
+ if(!localStorage.getItem('username')) signupPage.style.display='block';
+ else if(localStorage.getItem('loggedIn')==='true') showDashboard();
+ else loginPage.style.display='block';
+};
+</script>
+</body>
+</html>
